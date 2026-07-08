@@ -1,0 +1,105 @@
+import requests
+from config import cookies, headers
+from lxml import html
+import time
+from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment
+
+urll = 'https://online.metro-cc.ru/virtual/myasnaya-lavka-do-35-5-58649?page=1'
+html_textt = requests.get(urll, cookies=cookies, headers=headers)
+original_textt = html.fromstring(html_textt.text)
+k = len(original_textt.xpath('//ul[@class="catalog-paginate v-pagination"]/li'))
+max_page = int(original_textt.xpath(f'(//ul[@class="catalog-paginate v-pagination"]//li)[{k-1}]/a/text()')[0])
+
+time.sleep(1)
+cards = []      #184 карточки на момент 08.07.26
+for count in range(1, max_page+1):
+    url = f'https://online.metro-cc.ru/virtual/myasnaya-lavka-do-35-5-58649?page={count}'
+    html_text = requests.get(url, headers=headers, cookies=cookies)
+    print(html_text.status_code)
+    original_text = html.fromstring(html_text.text)
+    cardss = original_text.xpath('//div[@class="catalog-2-level-product-card product-card category-page-products-block__item with-prices-drop"]')
+    cards.extend(cardss)
+    time.sleep(1)
+
+names = []
+prices = []
+ratings = []
+images = []
+discounts = []
+
+def remvnames(x):
+    x = x[5:]
+    x = x[:-3]
+    return x
+
+def remvprices(x):
+    x = x.replace('\xa0', '')
+    return x
+
+def remvrat(x):
+    x = x.removeprefix('\n      ')
+    x = x.removesuffix('\n    ')
+    if 'нет' not in x:
+        x = x + '/5'
+    return x
+
+def remvdis(x):
+    x = x.removeprefix('\n  -')
+    x = x.removesuffix('\n')
+    return x
+
+for card in cards:
+    name = card.xpath('.//span[@class="product-card-name__text"]/text()')
+    names.append(name[0] if name else 'У товара нет имени!')
+
+    price = card.xpath('.//span[@class="product-price__sum-rubles"]/text()')
+    prices.append(f'{price[0]} RUB' if price else 'У товара нет цены!')
+
+    rating = card.xpath('.//span[@class="product-card-rating__rating"]/text()')
+    ratings.append(rating[0] if rating else 'У товара нет рейтинга!')
+
+    image = card.xpath('.//img[@class="product-card-photo__image"]/@src')
+    images.append(image[0] if image else 'У товара нет изображения!')
+
+    discount = card.xpath('.//div[@class="product-discount nowrap catalog-2-level-product-card__icon-discount style--catalog-2-level-product-card"]/text()')
+    discounts.append(discount[0] if discount else 'На товар не действует скидка!')
+
+names = list(map(remvnames, names))
+prices = list(map(remvprices, prices))
+ratings = list(map(remvrat, ratings))
+discounts = list(map(remvdis, discounts))
+
+wb = Workbook()
+if 'Sheet' in wb.sheetnames:
+    base = wb['Sheet']
+    wb.remove(base)
+
+wb.create_sheet('Meat')
+butcher_shop = wb['Meat']
+
+butcher_shop['A1'].value = 'Название'
+butcher_shop['A1'].font = Font(bold=True, size=15)
+butcher_shop['A1'].alignment = Alignment(horizontal='center', vertical='center')
+butcher_shop['B1'].value = 'Цена'
+butcher_shop['B1'].font = Font(bold=True, size=15)
+butcher_shop['B1'].alignment = Alignment(horizontal='center', vertical='center')
+butcher_shop['C1'].value = 'Скидка'
+butcher_shop['C1'].font = Font(bold=True, size=15)
+butcher_shop['C1'].alignment = Alignment(horizontal='center', vertical='center')
+butcher_shop['D1'].value = 'Рейтинг'
+butcher_shop['D1'].font = Font(bold=True, size=15)
+butcher_shop['D1'].alignment = Alignment(horizontal='center', vertical='center')
+butcher_shop['E1'].value = 'Изображение'
+butcher_shop['E1'].font = Font(bold=True, size=15)
+butcher_shop['E1'].alignment = Alignment(horizontal='center', vertical='center')
+
+
+for count in range(2, len(cards)+2):
+    butcher_shop[f'A{count}'].value = names[count-3]
+    butcher_shop[f'B{count}'].value = prices[count-3]
+    butcher_shop[f'C{count}'].value = discounts[count-3]
+    butcher_shop[f'D{count}'].value = ratings[count-3]
+    butcher_shop[f'E{count}'].value = images[count-3]
+
+wb.save('Butcher_shop_parser.xlsx')
